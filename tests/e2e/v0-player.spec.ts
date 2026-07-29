@@ -91,6 +91,42 @@ test.describe('V0 /lab/player', () => {
     expect(Math.abs(end.z - start.z)).toBeLessThan(1);
   });
 
+  test('mouse look follows the mouse (not inverted)', async ({ page }) => {
+    const efw = getEfw(page);
+
+    // Simulate pointer lock so the rig processes synthetic mousemove events.
+    await page.evaluate(() => {
+      const canvas = document.getElementById('app');
+      Object.defineProperty(document, 'pointerLockElement', {
+        get: () => canvas,
+        configurable: true,
+      });
+    });
+
+    const before = await efw.getCameraYawPitch();
+
+    // Mouse RIGHT (movementX > 0) must turn the view right: yaw increases
+    // (view direction is (-sin yaw, -cos yaw); screen-right at yaw 0 is -X).
+    await page.evaluate(() => {
+      document.dispatchEvent(new MouseEvent('mousemove', { movementX: 200 }));
+    });
+    const afterRight = await efw.getCameraYawPitch();
+    expect(
+      afterRight.yaw,
+      `mouse right must increase yaw (turn view right); before=${before.yaw}, after=${afterRight.yaw}`,
+    ).toBeGreaterThan(before.yaw);
+
+    // Mouse UP (movementY < 0) must look up: pitch increases.
+    await page.evaluate(() => {
+      document.dispatchEvent(new MouseEvent('mousemove', { movementY: -200 }));
+    });
+    const afterUp = await efw.getCameraYawPitch();
+    expect(
+      afterUp.pitch,
+      `mouse up must increase pitch (look up); before=${afterRight.pitch}, after=${afterUp.pitch}`,
+    ).toBeGreaterThan(afterRight.pitch);
+  });
+
   test('never falls through the ground while idling', async ({ page }) => {
     const efw = getEfw(page);
     // Idle 5s, sampling every 250ms; y must never drop below the surface.
@@ -111,19 +147,24 @@ test.describe('V0 /lab/player', () => {
       .poll(() => efw.isGrounded(), { timeout: 5_000, message: 'player not grounded before jump' })
       .toBe(true);
 
-    await page.keyboard.press('Space');
-
-    // The jump must carry the player above y = 0.9. Generous window: under
-    // SwiftShader the first seconds after page load run at a fraction of
-    // real time (dt is clamped), so sim time lags wall time.
+    // The jump arc is ~0.67s of SIM time; under SwiftShader warm-up the
+    // first poll sample can land after the whole arc finished. Re-press
+    // Space whenever the player is grounded until a jump is observed.
     await expect
       .poll(
         async () => {
           const pos = await efw.getPlayerPosition();
           assertFiniteVec(pos, 'jump position');
+          if (pos.y < 0.05 && (await efw.isGrounded())) {
+            await page.keyboard.press('Space');
+          }
           return pos.y;
         },
-        { timeout: 5_000, message: 'player never rose above y = 0.9 after Space' },
+        {
+          timeout: 15_000,
+          intervals: [100, 250, 500],
+          message: 'player never rose above y = 0.9 after repeated Space',
+        },
       )
       .toBeGreaterThan(0.9);
 

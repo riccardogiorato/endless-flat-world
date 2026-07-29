@@ -38,7 +38,11 @@ export class FirstPersonCameraRig {
 
   private readonly onMouseMove = (event: MouseEvent): void => {
     if (document.pointerLockElement !== this.canvas) return;
-    this._yaw -= event.movementX * MOUSE_SENSITIVITY;
+    // View direction is (-sin yaw, sin pitch, -cos yaw) and screen-right at
+    // yaw 0 is -X, so yaw must INCREASE when the mouse moves right.
+    // (With the negated sin/cos convention, `-=` here inverts the look.)
+    this._yaw += event.movementX * MOUSE_SENSITIVITY;
+    // Mouse up (movementY < 0) raises pitch → look up. Standard, not inverted.
     this._pitch = clamp(
       this._pitch - event.movementY * MOUSE_SENSITIVITY,
       -MAX_PITCH,

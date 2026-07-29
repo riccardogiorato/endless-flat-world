@@ -172,6 +172,7 @@ export function startChunkWorldApp(options: ChunkWorldOptions): void {
       getPlayerVelocity: () => ({ x: player.velocity.x, y: player.velocity.y, z: player.velocity.z }),
       isGrounded: () => player.grounded,
       getFps: () => engine.getFps(),
+      getCameraYawPitch: () => ({ yaw: camera.yaw, pitch: camera.pitch }),
       // Reset returns to the true world spawn, not just the local one.
       resetPlayer: () => teleport(0, 0),
       teleport,

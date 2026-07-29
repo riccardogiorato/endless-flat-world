@@ -36,6 +36,9 @@ const RIGHT_KEYS = new Set(['KeyD', 'ArrowRight']);
 const RUN_KEYS = new Set(['ShiftLeft', 'ShiftRight']);
 const JUMP_KEY = 'Space';
 
+/** How long a jump press stays buffered waiting for ground contact. */
+const JUMP_BUFFER_SECONDS = 0.15;
+
 function isGameKey(code: string): boolean {
   return (
     FORWARD_KEYS.has(code) ||
@@ -70,7 +73,8 @@ export class PlayerController {
   private speedMultiplier = 1;
 
   private readonly pressed = new Set<string>();
-  private jumpQueued = false;
+  /** Remaining seconds during which a buffered jump press still fires. */
+  private jumpBufferSeconds = 0;
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (isGameKey(event.code)) {
@@ -78,7 +82,11 @@ export class PlayerController {
       event.preventDefault();
     }
     if (event.code === JUMP_KEY && !event.repeat) {
-      this.jumpQueued = true;
+      // Jump input buffering: the press survives a few frames instead of
+      // being consumed by the first update — a press that lands one frame
+      // before regaining ground contact still jumps (standard game feel,
+      // and removes any press/frame alignment race).
+      this.jumpBufferSeconds = JUMP_BUFFER_SECONDS;
     }
     this.pressed.add(event.code);
   };
@@ -90,7 +98,7 @@ export class PlayerController {
   private readonly onWindowBlur = (): void => {
     // Releasing every key when focus leaves prevents "stuck running".
     this.pressed.clear();
-    this.jumpQueued = false;
+    this.jumpBufferSeconds = 0;
   };
 
   constructor(
@@ -166,13 +174,12 @@ export class PlayerController {
     this._velocity.x += (targetVx - this._velocity.x) * blend;
     this._velocity.z += (targetVz - this._velocity.z) * blend;
 
-    // --- Vertical: gravity + jump ----------------------------------------
-    if (this.jumpQueued) {
-      if (this._grounded) {
-        this._velocity.y = t.jumpSpeed;
-        this._grounded = false;
-      }
-      this.jumpQueued = false;
+    // --- Vertical: gravity + buffered jump --------------------------------
+    this.jumpBufferSeconds = Math.max(0, this.jumpBufferSeconds - dt);
+    if (this.jumpBufferSeconds > 0 && this._grounded) {
+      this._velocity.y = t.jumpSpeed;
+      this._grounded = false;
+      this.jumpBufferSeconds = 0;
     }
     this._velocity.y -= t.gravity * dt;
 

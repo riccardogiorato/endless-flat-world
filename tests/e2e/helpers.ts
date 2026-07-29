@@ -22,6 +22,7 @@ export interface EfwApi {
   getPlayerVelocity(): Promise<Vec3>;
   isGrounded(): Promise<boolean>;
   getFps(): Promise<number>;
+  getCameraYawPitch(): Promise<{ yaw: number; pitch: number }>;
   resetPlayer(): Promise<void>;
   teleport(chunkX: number, chunkZ: number, localX?: number, localZ?: number): Promise<void>;
   setMoveSpeedMultiplier(multiplier: number): Promise<void>;
@@ -83,6 +84,13 @@ export function getEfw(page: Page): EfwApi {
         const efw = window.__EFW__;
         if (!efw) throw new Error('window.__EFW__ is not available (dev-only test interface)');
         return efw.getFps();
+      }),
+
+    getCameraYawPitch: () =>
+      page.evaluate(() => {
+        const efw = window.__EFW__;
+        if (!efw) throw new Error('window.__EFW__ is not available (dev-only test interface)');
+        return efw.getCameraYawPitch();
       }),
 
     resetPlayer: () =>

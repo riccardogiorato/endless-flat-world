@@ -20,6 +20,8 @@ export interface EfwTestInterface {
   getPlayerVelocity(): Vec3;
   isGrounded(): boolean;
   getFps(): number;
+  /** Camera look angles (radians): yaw 0 = -Z, positive pitch = up. */
+  getCameraYawPitch(): { yaw: number; pitch: number };
 
   /** Restore the player to spawn. */
   resetPlayer(): void;

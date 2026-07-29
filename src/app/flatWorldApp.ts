@@ -58,6 +58,7 @@ export function startFlatWorldApp(): void {
       getPlayerVelocity: () => ({ x: player.velocity.x, y: player.velocity.y, z: player.velocity.z }),
       isGrounded: () => player.grounded,
       getFps: () => engine.getFps(),
+      getCameraYawPitch: () => ({ yaw: camera.yaw, pitch: camera.pitch }),
       resetPlayer: () => player.reset(),
       // Teleportation arrives with V1 chunks; V0 has a single finite ground.
       teleport: () => {},
