@@ -224,3 +224,10 @@ Do not create endless subjective review loops or add features outside V0 and V1.
 Do not stop after planning or scaffolding.
 
 Do not implement anything beyond V0 and V1.
+
+
+## Extra prompts
+
+It looks bad it needs to be FPV first person view no third person!
+
+Commit all changes when done with v0 and push then proceed with v1
