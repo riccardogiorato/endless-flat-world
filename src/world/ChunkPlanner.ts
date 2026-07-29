@@ -1,4 +1,4 @@
-import { assertSafeChunkCoord, chunkId, parseChunkId } from './coordinates';
+import { addChunkOffset, assertSafeChunkCoord, chunkId, parseChunkId } from './coordinates';
 
 /**
  * Pure chunk-streaming planner — no Babylon imports, fully unit-testable.
@@ -27,7 +27,9 @@ export function desiredChunkIds(centerX: number, centerZ: number, loadRadius: nu
   const ids = new Set<string>();
   for (let dx = -loadRadius; dx <= loadRadius; dx++) {
     for (let dz = -loadRadius; dz <= loadRadius; dz++) {
-      ids.add(chunkId(centerX + dx, centerZ + dz));
+      const chunkX = addChunkOffset(centerX, dx, 'desired chunkX');
+      const chunkZ = addChunkOffset(centerZ, dz, 'desired chunkZ');
+      ids.add(chunkId(chunkX, chunkZ));
     }
   }
   return ids;

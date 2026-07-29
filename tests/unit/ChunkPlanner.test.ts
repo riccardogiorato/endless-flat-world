@@ -39,6 +39,13 @@ describe('desiredChunkIds', () => {
     }
   });
 
+  it('rejects centers whose loading neighborhood would exceed safe integers', () => {
+    expect(() => desiredChunkIds(Number.MAX_SAFE_INTEGER, 0, 1)).toThrow(RangeError);
+    expect(() => desiredChunkIds(-Number.MAX_SAFE_INTEGER, 0, 1)).toThrow(RangeError);
+    expect(() => desiredChunkIds(0, Number.MAX_SAFE_INTEGER, 1)).toThrow(RangeError);
+    expect(() => desiredChunkIds(0, -Number.MAX_SAFE_INTEGER, 1)).toThrow(RangeError);
+  });
+
   it('covers exactly the Chebyshev square for radius 1 at the origin', () => {
     expect([...desiredChunkIds(0, 0, 1)].sort()).toEqual(SQUARE_R1_AT_ORIGIN);
   });

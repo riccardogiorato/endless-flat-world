@@ -1,9 +1,9 @@
 /**
  * The seam between the player controller and the ground/world implementation.
  *
- * V0 provides a single flat ground mesh; V1 provides the chunk streamer.
- * The player controller only ever talks to this interface, so V1 replaces
- * the ground without touching movement code.
+ * V0 provides a single flat ground mesh; V1/V2 provide the chunk streamer.
+ * The player controller only ever talks to this interface, so terrain shape
+ * can change without touching movement code.
  *
  * Coordinates are in SIMULATION SPACE (origin-relative render space):
  * the app layer keeps the player near the render origin and rebases as

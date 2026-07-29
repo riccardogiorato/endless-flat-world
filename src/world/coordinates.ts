@@ -42,6 +42,15 @@ export function assertSafeChunkCoord(value: number, name: string): void {
   }
 }
 
+/** Adds an integer chunk offset without silently leaving the exact-integer range. */
+export function addChunkOffset(base: number, offset: number, name = 'chunk coordinate'): number {
+  assertSafeChunkCoord(base, `${name} base`);
+  assertSafeChunkCoord(offset, `${name} offset`);
+  const result = base + offset;
+  assertSafeChunkCoord(result, name);
+  return result;
+}
+
 /** Stable string identity of a chunk, e.g. "-3,17". */
 export function chunkId(chunkX: number, chunkZ: number): string {
   return `${chunkX},${chunkZ}`;
@@ -74,13 +83,18 @@ export function parseChunkId(id: string): { chunkX: number; chunkZ: number } {
  * the canonical position silently.
  */
 export function normalizeWorldPosition(p: WorldPosition): WorldPosition {
-  const x = worldToChunkLocal(p.chunkX * CHUNK_SIZE + p.localX);
-  const z = worldToChunkLocal(p.chunkZ * CHUNK_SIZE + p.localZ);
-  assertSafeChunkCoord(x.chunk, 'normalized chunkX');
-  assertSafeChunkCoord(z.chunk, 'normalized chunkZ');
+  assertSafeChunkCoord(p.chunkX, 'chunkX');
+  assertSafeChunkCoord(p.chunkZ, 'chunkZ');
+  // Normalize only the LOCAL component, then carry its small integer delta
+  // into the chunk address. Recombining chunk * CHUNK_SIZE first would erase
+  // local precision near the safe-integer limits.
+  const x = worldToChunkLocal(p.localX);
+  const z = worldToChunkLocal(p.localZ);
+  const chunkX = addChunkOffset(p.chunkX, x.chunk, 'normalized chunkX');
+  const chunkZ = addChunkOffset(p.chunkZ, z.chunk, 'normalized chunkZ');
   return {
-    chunkX: x.chunk,
-    chunkZ: z.chunk,
+    chunkX,
+    chunkZ,
     localX: x.local,
     localY: p.localY,
     localZ: z.local,

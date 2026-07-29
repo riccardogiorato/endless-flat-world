@@ -23,14 +23,24 @@ export interface EfwApi {
   isGrounded(): Promise<boolean>;
   getFps(): Promise<number>;
   getCameraYawPitch(): Promise<{ yaw: number; pitch: number }>;
+  setCameraYawPitch(yaw: number, pitch: number): Promise<void>;
   resetPlayer(): Promise<void>;
   teleport(chunkX: number, chunkZ: number, localX?: number, localZ?: number): Promise<void>;
   setMoveSpeedMultiplier(multiplier: number): Promise<void>;
   getLoadedChunkCount(): Promise<number>;
   getLoadedChunkIds(): Promise<string[]>;
   getChunkHash(chunkX: number, chunkZ: number): Promise<number | null>;
+  getGroundHeightAt(x: number, z: number): Promise<number>;
+  getTerrainHeightAt(
+    chunkX: number,
+    chunkZ: number,
+    localX: number,
+    localZ: number,
+  ): Promise<number>;
   getSceneMeshCount(): Promise<number>;
   getSceneMaterialCount(): Promise<number>;
+  isDisposed(): Promise<boolean>;
+  disposeApp(): Promise<void>;
   getErrors(): Promise<readonly string[]>;
 }
 
@@ -93,6 +103,16 @@ export function getEfw(page: Page): EfwApi {
         return efw.getCameraYawPitch();
       }),
 
+    setCameraYawPitch: (yaw, pitch) =>
+      page.evaluate(
+        ([nextYaw, nextPitch]) => {
+          const efw = window.__EFW__;
+          if (!efw) throw new Error('window.__EFW__ is not available (dev-only test interface)');
+          efw.setCameraYawPitch(nextYaw, nextPitch);
+        },
+        [yaw, pitch] as const,
+      ),
+
     resetPlayer: () =>
       page.evaluate(() => {
         const efw = window.__EFW__;
@@ -141,6 +161,26 @@ export function getEfw(page: Page): EfwApi {
         [chunkX, chunkZ] as const,
       ),
 
+    getGroundHeightAt: (x, z) =>
+      page.evaluate(
+        ([localX, localZ]) => {
+          const efw = window.__EFW__;
+          if (!efw) throw new Error('window.__EFW__ is not available (dev-only test interface)');
+          return efw.getGroundHeightAt(localX, localZ);
+        },
+        [x, z] as const,
+      ),
+
+    getTerrainHeightAt: (chunkX, chunkZ, localX, localZ) =>
+      page.evaluate(
+        ([cx, cz, lx, lz]) => {
+          const efw = window.__EFW__;
+          if (!efw) throw new Error('window.__EFW__ is not available (dev-only test interface)');
+          return efw.getTerrainHeightAt(cx, cz, lx, lz);
+        },
+        [chunkX, chunkZ, localX, localZ] as const,
+      ),
+
     getSceneMeshCount: () =>
       page.evaluate(() => {
         const efw = window.__EFW__;
@@ -153,6 +193,20 @@ export function getEfw(page: Page): EfwApi {
         const efw = window.__EFW__;
         if (!efw) throw new Error('window.__EFW__ is not available (dev-only test interface)');
         return efw.getSceneMaterialCount();
+      }),
+
+    isDisposed: () =>
+      page.evaluate(() => {
+        const efw = window.__EFW__;
+        if (!efw) throw new Error('window.__EFW__ is not available (dev-only test interface)');
+        return efw.isDisposed();
+      }),
+
+    disposeApp: () =>
+      page.evaluate(() => {
+        const efw = window.__EFW__;
+        if (!efw) throw new Error('window.__EFW__ is not available (dev-only test interface)');
+        efw.disposeApp();
       }),
 
     getErrors: () =>

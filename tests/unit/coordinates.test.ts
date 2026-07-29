@@ -84,6 +84,17 @@ describe('normalizeWorldPosition', () => {
     expect(normalizeWorldPosition(p)).toEqual(p);
   });
 
+  it('preserves local precision at extreme safe-integer chunk coordinates', () => {
+    const p = pos({
+      chunkX: Number.MAX_SAFE_INTEGER,
+      chunkZ: -Number.MAX_SAFE_INTEGER,
+      localX: 12.5,
+      localY: 3,
+      localZ: 63.5,
+    });
+    expect(normalizeWorldPosition(p)).toEqual(p);
+  });
+
   it('preserves localY through carries', () => {
     const result = normalizeWorldPosition(pos({ localX: 64, localY: -2.5, localZ: -1 }));
     expect(result.localY).toBe(-2.5);

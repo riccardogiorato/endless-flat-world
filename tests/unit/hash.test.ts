@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { hashChunk, hashToUnitFloat } from '../../src/world/hash';
 
 const SEED = 1337;
-const VERSION = 1;
+const VERSION = 2;
 
 function expectUint32(h: number): void {
   expect(Number.isInteger(h)).toBe(true);
@@ -27,8 +27,19 @@ describe('hashChunk', () => {
 
   it('changes when the generation version changes', () => {
     const base = hashChunk(SEED, VERSION, 5, -3);
-    expect(hashChunk(SEED, VERSION + 1, 5, -3)).not.toBe(base);
-    expect(hashChunk(SEED, 0, 5, -3)).not.toBe(base);
+    expect(hashChunk(SEED, 1, 5, -3)).not.toBe(base);
+  });
+
+  it('preserves generation-1 anchor values', () => {
+    expect(hashChunk(1337, 1, 0, 0)).toBe(54393782);
+    expect(hashChunk(1337, 1, 5, -3)).toBe(2060104782);
+    expect(hashChunk(1337, 1, -2, 7)).toBe(4098516346);
+    expect(hashChunk(1337, 1, -1, -1)).toBe(1548367356);
+  });
+
+  it('rejects unsupported generation versions', () => {
+    expect(() => hashChunk(SEED, 0, 0, 0)).toThrow(/unsupported generationVersion/);
+    expect(() => hashChunk(SEED, 4, 0, 0)).toThrow(/unsupported generationVersion/);
   });
 
   it('changes when chunkX changes', () => {
@@ -47,8 +58,8 @@ describe('hashChunk', () => {
     const cases: ReadonlyArray<readonly [number, number, number, number]> = [
       [SEED, VERSION, 0, 0],
       [SEED, VERSION, 5, -3],
-      [0, 0, 0, 0],
-      [0xffffffff, 0xffffffff, -1, -1],
+      [0, VERSION, 0, 0],
+      [0xffffffff, VERSION, -1, -1],
       [SEED, VERSION, 2 ** 20, -(2 ** 20)],
       [SEED, VERSION, Number.MAX_SAFE_INTEGER, -Number.MAX_SAFE_INTEGER],
     ];
@@ -83,6 +94,16 @@ describe('hashChunk', () => {
     expect(hashChunk(SEED, VERSION, 0, -1)).not.toBe(hashChunk(SEED, VERSION, 0, 1));
   });
 
+  it('uses the high bits of safe-integer seeds and chunk coordinates', () => {
+    const highBitOffset = 2 ** 32;
+    const base = hashChunk(SEED, VERSION, 0, 0);
+
+    expect(hashChunk(SEED + highBitOffset, VERSION, 0, 0)).not.toBe(base);
+    expect(hashChunk(SEED, VERSION, highBitOffset, 0)).not.toBe(base);
+    expect(hashChunk(SEED, VERSION, 0, highBitOffset)).not.toBe(base);
+    expect(hashChunk(SEED, VERSION, -highBitOffset, 0)).not.toBe(base);
+  });
+
   it('never calls Math.random or Date.now', () => {
     const randomSpy = vi.spyOn(Math, 'random');
     const dateSpy = vi.spyOn(Date, 'now');
@@ -99,14 +120,19 @@ describe('hashChunk', () => {
     }
   });
 
-  // Regression anchors: pin the exact algorithm output. If any of these
+  // Regression anchors: pin the generation-v2 algorithm output. If any of these
   // change, the generation contract changed and GENERATION_VERSION must bump.
-  it('matches pinned V1 anchor values', () => {
-    expect(hashChunk(1337, 1, 0, 0)).toBe(54393782);
-    expect(hashChunk(1337, 1, 5, -3)).toBe(2060104782);
-    expect(hashChunk(1337, 1, -2, 7)).toBe(4098516346);
-    expect(hashChunk(1337, 1, -1, -1)).toBe(1548367356);
-    expect(hashChunk(0, 0, 0, 0)).toBe(4235135213);
+  it('matches pinned generation-v2 anchor values', () => {
+    expect(hashChunk(1337, 2, 0, 0)).toBe(1046336158);
+    expect(hashChunk(1337, 2, 5, -3)).toBe(2132254354);
+    expect(hashChunk(1337, 2, -2, 7)).toBe(1657511200);
+    expect(hashChunk(1337, 2, -1, -1)).toBe(1917119724);
+    expect(hashChunk(0, 2, 0, 0)).toBe(2321833531);
+  });
+
+  it('pins the generation-v3 chunk identity', () => {
+    expect(hashChunk(1337, 3, 0, 0)).toBe(3779988347);
+    expect(hashChunk(1337, 3, 5, -3)).toBe(2503452036);
   });
 });
 

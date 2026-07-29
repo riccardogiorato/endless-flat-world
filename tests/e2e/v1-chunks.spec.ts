@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { DEFAULT_WORLD_SEED, GENERATION_VERSION } from '../../src/core/constants';
+import { expect, test, type Page } from '@playwright/test';
+import { DEFAULT_WORLD_SEED } from '../../src/core/constants';
 import {
   assertUint32,
   assertWorldPosition,
@@ -14,17 +14,18 @@ import type { EfwApi } from './helpers';
 /**
  * V1 acceptance tests: endless deterministic flat chunk streaming.
  * Pages `/` and `/lab/chunks` run the chunk app; all driving/inspection goes
- * through the dev-only `window.__EFW__` interface — no screenshots, no pixel
- * comparison.
+ * through the dev-only `window.__EFW__` interface, plus real framebuffer
+ * probes that verify the streamed geometry is visibly present and continuous.
  *
  * Contract: CHUNK_SIZE 64, loadRadius 4 (exactly 81 loaded chunks in a 9x9
  * Chebyshev square around the player), retentionRadius 6, seed via ?seed=
- * (default 1337), generation version 1. Default camera yaw 0 faces -Z, so
+ * (default 1337), generation version 2. Default camera yaw 0 faces -Z, so
  * holding KeyW walks toward decreasing z / decreasing chunkZ.
  */
 
 /** Contract default load radius (not exported from src/core/constants). */
 const LOAD_RADIUS = 4;
+const V1_GENERATION_VERSION = 2;
 /** Exactly (2r+1)^2 chunks stay loaded: 9x9 = 81. */
 const LOADED_CHUNK_COUNT = (2 * LOAD_RADIUS + 1) ** 2;
 /** Contract default retention radius (hysteresis band while walking). */
@@ -55,9 +56,129 @@ async function collectProbeHashes(efw: EfwApi): Promise<Record<string, number>> 
   return hashes;
 }
 
+async function expectRenderedGroundAndSky(
+  page: Page,
+  label: string,
+): Promise<void> {
+  // Decode a real browser screenshot and compare a grid of upper/lower
+  // samples. Requiring broad lower-frame coverage prevents one surviving
+  // ground fragment from passing this actual-pixels check.
+  const screenshot = await page.screenshot({ type: 'png' });
+  const result = await page.evaluate(async (pngBase64) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${pngBase64}`;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('2D canvas unavailable for render verification');
+    context.drawImage(image, 0, 0);
+    const sample = (
+      normalizedX: number,
+      normalizedY: number,
+    ): { r: number; g: number; b: number } => {
+      const pixel = context.getImageData(
+        Math.floor(image.width * normalizedX),
+        Math.floor(image.height * normalizedY),
+        1,
+        1,
+      ).data;
+      return { r: pixel[0] ?? 0, g: pixel[1] ?? 0, b: pixel[2] ?? 0 };
+    };
+    const sky = [0.25, 0.5, 0.75].map((x) => sample(x, 0.08));
+    const ground = [0.1, 0.3, 0.5, 0.7, 0.9].flatMap((x) =>
+      [0.65, 0.75, 0.85, 0.95].map((y) => sample(x, y)),
+    );
+    const skyMean = sky.reduce(
+      (sum, pixel) => ({
+        r: sum.r + pixel.r / sky.length,
+        g: sum.g + pixel.g / sky.length,
+        b: sum.b + pixel.b / sky.length,
+      }),
+      { r: 0, g: 0, b: 0 },
+    );
+    const distinctGroundSamples = ground.filter(
+      (pixel) =>
+        Math.hypot(
+          pixel.r - skyMean.r,
+          pixel.g - skyMean.g,
+          pixel.b - skyMean.b,
+        ) > 30,
+    ).length;
+    return { distinctGroundSamples, totalGroundSamples: ground.length, skyMean };
+  }, screenshot.toString('base64'));
+  expect(
+    result.distinctGroundSamples,
+    `${label}: ground does not cover enough of the lower framebuffer; ` +
+      `terrain may be absent or misplaced (${JSON.stringify(result)})`,
+  ).toBeGreaterThanOrEqual(18);
+}
+
+async function expectSolidFourChunkSeam(page: Page, efw: EfwApi, label: string): Promise<void> {
+  // Stand beside a four-chunk intersection and look steeply down. The center
+  // crop must be nearly uniform ground. A missing/misplaced neighboring chunk
+  // exposes the blue clear color across a material fraction of this crop.
+  await efw.teleport(0, 0, 63.9, 63.9);
+  // Camera direction is (-sin(yaw), -cos(yaw)); -3π/4 faces +X,+Z toward
+  // the intersection and the three neighboring chunks.
+  await efw.setCameraYawPitch((-3 * Math.PI) / 4, -1.2);
+  await page.waitForTimeout(250);
+
+  const screenshot = await page.screenshot({ type: 'png' });
+  const stats = await page.evaluate(async (pngBase64) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${pngBase64}`;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('2D canvas unavailable for seam verification');
+    context.drawImage(image, 0, 0);
+
+    const pixels: Array<{ r: number; g: number; b: number }> = [];
+    for (let y = Math.floor(image.height * 0.25); y < image.height * 0.9; y += 4) {
+      for (let x = Math.floor(image.width * 0.25); x < image.width * 0.75; x += 4) {
+        const data = context.getImageData(x, y, 1, 1).data;
+        pixels.push({ r: data[0] ?? 0, g: data[1] ?? 0, b: data[2] ?? 0 });
+      }
+    }
+    const median = (values: number[]): number => {
+      values.sort((a, b) => a - b);
+      return values[Math.floor(values.length / 2)] ?? 0;
+    };
+    const groundMedian = {
+      r: median(pixels.map((pixel) => pixel.r)),
+      g: median(pixels.map((pixel) => pixel.g)),
+      b: median(pixels.map((pixel) => pixel.b)),
+    };
+    const outliers = pixels.filter(
+      (pixel) =>
+        Math.hypot(
+          pixel.r - groundMedian.r,
+          pixel.g - groundMedian.g,
+          pixel.b - groundMedian.b,
+        ) > 35,
+    ).length;
+    return {
+      sampleCount: pixels.length,
+      outliers,
+      outlierFraction: outliers / pixels.length,
+      groundMedian,
+    };
+  }, screenshot.toString('base64'));
+
+  expect(
+    stats.outlierFraction,
+    `${label}: the fixed four-chunk seam view contains too many non-ground pixels ` +
+      `(possible gap or misplaced chunk: ${JSON.stringify(stats)})`,
+  ).toBeLessThan(0.02);
+}
+
 test.describe('V1 endless chunk streaming', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('/');
+    await page.goto(`/?gen=${V1_GENERATION_VERSION}`);
     // Poll until scene + physics ready (30s for SwiftShader).
     await waitForReady(page, 30_000);
   });
@@ -87,11 +208,13 @@ test.describe('V1 endless chunk streaming', () => {
 
   // Item 2 (with the item-3 upper bound asserted on every sample as well).
   test('crosses ten chunk boundaries without holes while streaming', async ({ page }) => {
-    // SwiftShader slows sim time (dt is clamped), so the 10-chunk walk may
-    // need the full 60s movement window plus polling overhead.
+    // Keep a generous timeout because software WebGL can render slowly in CI.
     test.setTimeout(120_000);
     const efw = getEfw(page);
     await waitForLoadedChunkCount(efw, LOADED_CHUNK_COUNT);
+    await expectSolidFourChunkSeam(page, efw, 'before boundary travel');
+    await efw.teleport(0, 0);
+    await efw.setCameraYawPitch(0, 0);
     await efw.setMoveSpeedMultiplier(20);
 
     let minChunkZ = 0;
@@ -133,6 +256,8 @@ test.describe('V1 endless chunk streaming', () => {
       minChunkZ,
       `player must cross ten chunk boundaries (reach chunkZ <= -10) within 60s of boosted KeyW; min chunkZ reached: ${minChunkZ}`,
     ).toBeLessThanOrEqual(-10);
+    await expectRenderedGroundAndSky(page, 'after crossing ten chunk boundaries');
+    await expectSolidFourChunkSeam(page, efw, 'after crossing ten chunk boundaries');
   });
 
   // Item 3: the retention upper bound as a dedicated, named assertion.
@@ -270,7 +395,7 @@ test.describe('V1 endless chunk streaming', () => {
     const afterReload = await collectProbeHashes(efw);
     expect(
       afterReload,
-      `chunk hashes differ across reload (seed ${DEFAULT_WORLD_SEED}, generation ${GENERATION_VERSION})`,
+      `chunk hashes differ across reload (seed ${DEFAULT_WORLD_SEED}, generation ${V1_GENERATION_VERSION})`,
     ).toEqual(beforeReload);
   });
 
@@ -317,6 +442,48 @@ test.describe('V1 endless chunk streaming', () => {
     expect(ids).toContain('-5,-7');
     expect(ids).toContain('-6,-7');
     expect(ids).toContain('-5,-8');
+  });
+
+  test('rejects unsupported boundary teleports without corrupting world state', async ({ page }) => {
+    const efw = getEfw(page);
+    const before = await efw.getPlayerWorldPosition();
+
+    await expect(efw.teleport(Number.MAX_SAFE_INTEGER, 0)).rejects.toThrow(/safe integer/i);
+
+    expect(await efw.getPlayerWorldPosition()).toEqual(before);
+    expect(await efw.getLoadedChunkCount()).toBe(LOADED_CHUNK_COUNT);
+    expect(await efw.getChunkHash(before.chunkX, before.chunkZ)).not.toBeNull();
+  });
+
+  test('stops cleanly when walking beyond the last safe streamed neighborhood', async ({
+    page,
+  }) => {
+    const efw = getEfw(page);
+    const finalCenter = Number.MAX_SAFE_INTEGER - LOAD_RADIUS;
+    await efw.teleport(finalCenter, 0, 63.9, 32);
+    await efw.setCameraYawPitch(-Math.PI / 2, 0);
+    await efw.setMoveSpeedMultiplier(20);
+
+    await page.keyboard.down('KeyW');
+    await page.waitForTimeout(1_000);
+    await page.keyboard.up('KeyW');
+
+    const position = await efw.getPlayerWorldPosition();
+    expect(position.chunkX).toBe(finalCenter);
+    expect(position.localX).toBeGreaterThanOrEqual(0);
+    expect(position.localX).toBeLessThan(64);
+    expect(await efw.getLoadedChunkCount()).toBe(LOADED_CHUNK_COUNT);
+    expect(await efw.getChunkHash(finalCenter, 0)).not.toBeNull();
+  });
+
+  test('normalizes an incoherent radius query instead of crashing startup', async ({ page }) => {
+    await page.goto(`/?gen=${V1_GENERATION_VERSION}&loadRadius=7&retentionRadius=6`);
+    await waitForReady(page, 30_000);
+    const efw = getEfw(page);
+
+    await waitForLoadedChunkCount(efw, 15 ** 2);
+    expect(await efw.getLoadedChunkIds()).toHaveLength(15 ** 2);
+    await expectRenderedGroundAndSky(page, 'normalized radius configuration');
   });
 
   // Item 9.
@@ -381,7 +548,7 @@ test.describe('V1 endless chunk streaming', () => {
   test('lab page /lab/chunks debug view shows seed, generation, count, and radius', async ({
     page,
   }) => {
-    await page.goto('/lab/chunks');
+    await page.goto(`/lab/chunks?gen=${V1_GENERATION_VERSION}`);
     await waitForReady(page, 30_000);
     const efw = getEfw(page);
 
@@ -395,7 +562,7 @@ test.describe('V1 endless chunk streaming', () => {
     expect(
       diagText,
       '#diag must show the generation version',
-    ).toMatch(new RegExp(`gen(eration)?\\D{0,24}${GENERATION_VERSION}`, 'i'));
+    ).toMatch(new RegExp(`gen(eration)?\\D{0,24}${V1_GENERATION_VERSION}`, 'i'));
     expect(diagText, '#diag must show the loaded chunk count').toContain(
       String(LOADED_CHUNK_COUNT),
     );

@@ -188,8 +188,8 @@ test.describe('V0 /lab/player', () => {
     const start = await efw.getPlayerPosition();
     assertFiniteVec(start, 'start position');
 
-    // 3x speed so the displacement assertion holds even when SwiftShader
-    // slows sim time well below wall time (dt is clamped per frame).
+    // 3x speed keeps the displacement signal comfortably above tolerance
+    // under software-rendered browser timing.
     // Worst case 30s sim * 12 u/s = 360 units still fits the 1024 ground.
     await efw.setMoveSpeedMultiplier(3);
 
@@ -261,5 +261,22 @@ test.describe('V0 /lab/player', () => {
 
     const errors = await getErrors(page);
     expect(errors, `runtime errors captured during basic play:\n${errors.join('\n')}`).toEqual([]);
+  });
+
+  test('disposes every owned resource and reloads cleanly', async ({ page }) => {
+    const efw = getEfw(page);
+    expect(await efw.getSceneMeshCount()).toBeGreaterThan(0);
+    expect(await efw.getSceneMaterialCount()).toBeGreaterThan(0);
+
+    await efw.disposeApp();
+
+    expect(await efw.isDisposed()).toBe(true);
+    expect(await efw.getSceneMeshCount()).toBe(0);
+    expect(await efw.getSceneMaterialCount()).toBe(0);
+
+    await page.reload();
+    await waitForReady(page, 30_000);
+    expect(await efw.isDisposed()).toBe(false);
+    expect(await efw.getSceneMeshCount()).toBeGreaterThan(0);
   });
 });

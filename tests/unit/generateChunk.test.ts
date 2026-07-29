@@ -4,7 +4,7 @@ import { generateChunk } from '../../src/world/generateChunk';
 import { hashChunk } from '../../src/world/hash';
 
 const SEED = 1337;
-const VERSION = 1;
+const VERSION = 2;
 
 /** Deterministic sample chunks used across the determinism tests. */
 const A = [0, 0] as const;
@@ -52,6 +52,24 @@ describe('generateChunk', () => {
     const v1 = generateChunk(SEED, 1, 5, -3);
     const v2 = generateChunk(SEED, 2, 5, -3);
     expect(v2.hash).not.toBe(v1.hash);
+  });
+
+  it('preserves the pinned generation-1 world identity', () => {
+    expect(generateChunk(1337, 1, 0, 0)).toEqual({
+      chunkX: 0,
+      chunkZ: 0,
+      hash: 54393782,
+      tint: {
+        r: 0.580932519515045,
+        g: 0.3589219865389168,
+        b: 0.38330511178355664,
+      },
+    });
+  });
+
+  it('rejects unsupported generation versions', () => {
+    expect(() => generateChunk(SEED, 0, 0, 0)).toThrow(/unsupported generationVersion/);
+    expect(() => generateChunk(SEED, 4, 0, 0)).toThrow(/unsupported generationVersion/);
   });
 
   it('changes hash when the world seed changes', () => {
@@ -111,17 +129,30 @@ describe('generateChunk', () => {
     expect(() => generateChunk(SEED, VERSION, 0, Number.NaN)).toThrow(RangeError);
   });
 
-  // Regression anchor: pins the full V1 output contract. Any change here
+  // Regression anchor: pins the full generation-v2 output contract. Any change here
   // means the generation contract changed and GENERATION_VERSION must bump.
-  it('matches the pinned V1 output for chunk (0, 0)', () => {
-    expect(generateChunk(1337, 1, 0, 0)).toEqual({
+  it('matches the pinned generation-v2 output for chunk (0, 0)', () => {
+    expect(generateChunk(1337, 2, 0, 0)).toEqual({
       chunkX: 0,
       chunkZ: 0,
-      hash: 54393782,
+      hash: 1046336158,
       tint: {
-        r: 0.580932519515045,
-        g: 0.3589219865389168,
-        b: 0.38330511178355664,
+        r: 0.34469572140369564,
+        g: 0.39739872491918504,
+        b: 0.44129407790023834,
+      },
+    });
+  });
+
+  it('matches the pinned generation-v3 output for chunk (0, 0)', () => {
+    expect(generateChunk(1337, 3, 0, 0)).toEqual({
+      chunkX: 0,
+      chunkZ: 0,
+      hash: 3779988347,
+      tint: {
+        r: 0.3305152569664642,
+        g: 0.6488273814320564,
+        b: 0.28880123933777213,
       },
     });
   });

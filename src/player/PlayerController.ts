@@ -15,8 +15,10 @@ export interface PlayerTuning {
   jumpSpeed: number;
   /** Distance above the ground that still counts as contact. */
   groundSnapEpsilon: number;
-  /** Upper clamp for a single simulation step (spiral-of-death guard). */
-  maxDeltaSeconds: number;
+  /** Fixed simulation step; render frames may consume several of these. */
+  fixedStepSeconds: number;
+  /** Catch-up work cap per render update; excess elapsed time remains queued. */
+  maxSubstepsPerUpdate: number;
 }
 
 const DEFAULT_TUNING: PlayerTuning = {
@@ -26,7 +28,8 @@ const DEFAULT_TUNING: PlayerTuning = {
   gravity: 24,
   jumpSpeed: 8,
   groundSnapEpsilon: 0.05,
-  maxDeltaSeconds: 0.05,
+  fixedStepSeconds: 1 / 120,
+  maxSubstepsPerUpdate: 120,
 };
 
 const FORWARD_KEYS = new Set(['KeyW', 'ArrowUp']);
@@ -51,13 +54,13 @@ function isGameKey(code: string): boolean {
 }
 
 /**
- * Kinematic third-person character controller.
+ * Kinematic first-person movement controller.
  *
- * Deliberately NOT a physics-engine body: the world is flat, so ground
- * collision reduces to a height query through the GroundHeightProvider
+ * Deliberately NOT a physics-engine body: ground collision reduces to a
+ * height query through the GroundHeightProvider
  * seam. This keeps the controller deterministic, allocation-free per
  * frame, and independent of the ground implementation (V0 flat mesh,
- * V1 chunk streamer — this class never changes).
+ * V1 flat chunks, V2 height-field chunks — this class never changes).
  *
  * All integration uses the per-frame dt only; nothing depends on frame rate.
  */
@@ -71,6 +74,7 @@ export class PlayerController {
   private _grounded = false;
   private _moveYaw = 0;
   private speedMultiplier = 1;
+  private accumulatedSeconds = 0;
 
   private readonly pressed = new Set<string>();
   /** Remaining seconds during which a buffered jump press still fires. */
@@ -144,7 +148,27 @@ export class PlayerController {
     if (!Number.isFinite(dtSeconds) || dtSeconds <= 0 || !this.ground.isReady) {
       return;
     }
-    const dt = Math.min(dtSeconds, this.tuning.maxDeltaSeconds);
+    // Do not clamp dt here: clamping silently makes the simulation run slower
+    // than real elapsed time at low FPS. Fixed substeps preserve stability
+    // while consuming the complete finite delta.
+    this.accumulatedSeconds += dtSeconds;
+    const fixedStep = this.tuning.fixedStepSeconds;
+
+    // Consume the same elapsed time independently of render FPS. Limit work
+    // per call so resuming a long-suspended tab cannot freeze one render
+    // frame; any excess remains in the accumulator for later updates.
+    let substeps = 0;
+    while (
+      this.accumulatedSeconds + Number.EPSILON >= fixedStep &&
+      substeps < this.tuning.maxSubstepsPerUpdate
+    ) {
+      this.simulateStep(fixedStep);
+      this.accumulatedSeconds = Math.max(0, this.accumulatedSeconds - fixedStep);
+      substeps++;
+    }
+  }
+
+  private simulateStep(dt: number): void {
     const t = this.tuning;
 
     // --- Horizontal input, rotated into camera space ---------------------
@@ -215,6 +239,8 @@ export class PlayerController {
     this._position.set(x, y, z);
     this._velocity.set(0, 0, 0);
     this._grounded = false;
+    this.accumulatedSeconds = 0;
+    this.jumpBufferSeconds = 0;
   }
 
   /** Dev/test hook: scales walk/run speed (default 1). */
@@ -232,6 +258,17 @@ export class PlayerController {
     this._position.x += dx;
     this._position.y += dy;
     this._position.z += dz;
+  }
+
+  /**
+   * Stops horizontal movement at a world-address boundary without disturbing
+   * vertical motion, jumping, or grounded state.
+   */
+  constrainHorizontalPosition(x: number, z: number): void {
+    this._position.x = x;
+    this._position.z = z;
+    this._velocity.x = 0;
+    this._velocity.z = 0;
   }
 
   dispose(): void {

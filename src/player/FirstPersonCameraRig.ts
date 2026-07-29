@@ -71,6 +71,14 @@ export class FirstPersonCameraRig {
     return this._pitch;
   }
 
+  /** Development/test hook for reproducible render probes. */
+  setYawPitch(yaw: number, pitch: number): void {
+    if (Number.isFinite(yaw)) this._yaw = yaw;
+    if (Number.isFinite(pitch)) {
+      this._pitch = clamp(pitch, -MAX_PITCH, MAX_PITCH);
+    }
+  }
+
   /** Re-anchors the camera to the eye position. Runs every frame; no dt needed. */
   update(_dtSeconds: number): void {
     const feet = this.getFeetPosition();

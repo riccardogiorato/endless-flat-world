@@ -5,6 +5,7 @@ import { desiredChunkIds, planChunkUpdates } from './ChunkPlanner';
 import { createChunkMesh, type ChunkMeshHandle } from './ChunkMeshFactory';
 import { assertSafeChunkCoord, chunkId, parseChunkId } from './coordinates';
 import { generateChunk } from './generateChunk';
+import { terrainHeight } from './terrainHeight';
 
 export interface ChunkStreamerOptions {
   worldSeed: number;
@@ -17,9 +18,9 @@ export interface ChunkStreamerOptions {
    * prevents load/unload thrash at the boundary.
    */
   retentionRadius?: number;
-  /** Per-chunk tint from generation. Default true. */
+  /** Per-chunk tint from generation. Default false. */
   debugTint?: boolean;
-  /** Chunk border edges. Default true. */
+  /** Chunk border edges. Default false. */
   debugBorders?: boolean;
 }
 
@@ -35,7 +36,7 @@ interface LoadedChunk {
 }
 
 /**
- * V1 ground: streams deterministic flat chunks around a center chunk.
+ * V1/V2 ground: streams deterministic chunks around a center chunk.
  *
  * Render-origin model: chunk meshes live in origin-relative simulation
  * space. The mesh for chunk (cx, cz) sits at
@@ -50,7 +51,7 @@ interface LoadedChunk {
  * call. There is no per-frame method and no per-chunk observer.
  */
 export class ChunkStreamer implements GroundHeightProvider {
-  /** The world is flat; height queries are always answerable. */
+  /** Height queries are pure functions of the seed; always answerable. */
   readonly isReady: boolean = true;
   readonly loadRadius: number;
   readonly retentionRadius: number;
@@ -62,6 +63,9 @@ export class ChunkStreamer implements GroundHeightProvider {
   private readonly debugBorders: boolean;
   private readonly loaded = new Map<string, LoadedChunk>();
   private disposed = false;
+  /** Current render-origin chunk; height queries are relative to it. */
+  private centerChunkX = 0;
+  private centerChunkZ = 0;
 
   constructor(scene: Scene, options: ChunkStreamerOptions) {
     this.scene = scene;
@@ -69,8 +73,8 @@ export class ChunkStreamer implements GroundHeightProvider {
     this.generationVersion = options.generationVersion;
     this.loadRadius = options.loadRadius ?? DEFAULT_LOAD_RADIUS;
     this.retentionRadius = options.retentionRadius ?? DEFAULT_RETENTION_RADIUS;
-    this.debugTint = options.debugTint ?? true;
-    this.debugBorders = options.debugBorders ?? true;
+    this.debugTint = options.debugTint ?? false;
+    this.debugBorders = options.debugBorders ?? false;
 
     if (!Number.isSafeInteger(this.loadRadius) || this.loadRadius < 0) {
       throw new RangeError(`loadRadius must be a non-negative safe integer, got ${this.loadRadius}`);
@@ -130,6 +134,8 @@ export class ChunkStreamer implements GroundHeightProvider {
       const coords = parseChunkId(id);
       const generated = generateChunk(this.worldSeed, this.generationVersion, coords.chunkX, coords.chunkZ);
       const handle = createChunkMesh(this.scene, generated, {
+        worldSeed: this.worldSeed,
+        generationVersion: this.generationVersion,
         debugTint: this.debugTint,
         debugBorders: this.debugBorders,
       });
@@ -147,6 +153,8 @@ export class ChunkStreamer implements GroundHeightProvider {
       entry.handle.mesh.position.x = (entry.chunkX - chunkX) * CHUNK_SIZE + CHUNK_SIZE / 2;
       entry.handle.mesh.position.z = (entry.chunkZ - chunkZ) * CHUNK_SIZE + CHUNK_SIZE / 2;
     }
+    this.centerChunkX = chunkX;
+    this.centerChunkZ = chunkZ;
   }
 
   getLoadedChunkCount(): number {
@@ -164,9 +172,38 @@ export class ChunkStreamer implements GroundHeightProvider {
     return entry === undefined ? null : entry.hash;
   }
 
-  /** The world is flat: surface height is always 0, everywhere. */
-  getHeightAt(_x: number, _z: number): number {
-    return 0;
+  /**
+   * Surface height at SIMULATION-space (origin-relative) coordinates.
+   * Queries the same pure height field the chunk meshes are built from, so
+   * the player stands exactly on the rendered terrain — including across
+   * chunk boundaries, loaded or not.
+   */
+  getHeightAt(x: number, z: number): number {
+    return terrainHeight(
+      this.worldSeed,
+      this.generationVersion,
+      this.centerChunkX,
+      this.centerChunkZ,
+      x,
+      z,
+    );
+  }
+
+  /** Terrain height at a canonical chunk/local coordinate. */
+  getCanonicalHeight(
+    chunkX: number,
+    chunkZ: number,
+    localX: number,
+    localZ: number,
+  ): number {
+    return terrainHeight(
+      this.worldSeed,
+      this.generationVersion,
+      chunkX,
+      chunkZ,
+      localX,
+      localZ,
+    );
   }
 
   /** Disposes EVERY loaded chunk (mesh + material + edges resources). */

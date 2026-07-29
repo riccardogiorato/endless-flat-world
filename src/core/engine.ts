@@ -8,6 +8,11 @@ export interface AppContext {
   dispose(): void;
 }
 
+/** The owning handle returned by every running world composition root. */
+export interface RunningApp {
+  dispose(): void;
+}
+
 /**
  * Creates the Babylon engine + scene for a fullscreen canvas.
  * Shared by every page (main game and lab pages).

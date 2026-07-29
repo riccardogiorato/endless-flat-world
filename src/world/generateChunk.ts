@@ -10,8 +10,8 @@
  *
  * Any change to the output shape or values requires bumping GENERATION_VERSION.
  *
- * V1: the terrain is completely flat, so generation only derives per-chunk
- * debug data (hash + tint). Future versions add terrain data here.
+ * Chunk identity remains compact metadata. Terrain height is queried through
+ * terrainHeight separately so generation 1 and 2 retain their exact output.
  */
 import { assertSafeChunkCoord } from './coordinates';
 import { hashChunk, hashToUnitFloat } from './hash';
@@ -61,8 +61,8 @@ export function generateChunk(
   chunkX: number,
   chunkZ: number,
 ): GeneratedChunk {
-  // Seed/version must be exact integers too: hashChunk coerces via ToInt32,
-  // so 0 ≡ 2^32 and 1 ≡ 1.5 would silently produce identical worlds.
+  // Every address component must be exact. hashChunk also dispatches through
+  // the requested supported generation algorithm so old world URLs stay stable.
   assertSafeChunkCoord(worldSeed, 'worldSeed');
   assertSafeChunkCoord(generationVersion, 'generationVersion');
   assertSafeChunkCoord(chunkX, 'chunkX');
