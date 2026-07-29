@@ -215,6 +215,18 @@ export class PlayerController {
     this.speedMultiplier = Number.isFinite(multiplier) && multiplier > 0 ? multiplier : 1;
   }
 
+  /**
+   * Shifts the position WITHOUT touching velocity or grounded state.
+   * Used by the app layer for render-origin rebasing: when the player
+   * crosses a chunk boundary, the origin jumps by one chunk and the
+   * player's local coordinates wrap by the same exact amount.
+   */
+  shiftPosition(dx: number, dy: number, dz: number): void {
+    this._position.x += dx;
+    this._position.y += dy;
+    this._position.z += dz;
+  }
+
   dispose(): void {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);

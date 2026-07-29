@@ -1,4 +1,4 @@
-import { chunkId } from './coordinates';
+import { assertSafeChunkCoord, chunkId, parseChunkId } from './coordinates';
 
 /**
  * Pure chunk-streaming planner — no Babylon imports, fully unit-testable.
@@ -19,6 +19,11 @@ export interface ChunkPlan {
 
 /** All chunk ids within Chebyshev loadRadius of the center chunk. */
 export function desiredChunkIds(centerX: number, centerZ: number, loadRadius: number): Set<string> {
+  assertSafeChunkCoord(centerX, 'centerX');
+  assertSafeChunkCoord(centerZ, 'centerZ');
+  if (!Number.isSafeInteger(loadRadius) || loadRadius < 0) {
+    throw new RangeError(`loadRadius must be a non-negative safe integer, got ${loadRadius}`);
+  }
   const ids = new Set<string>();
   for (let dx = -loadRadius; dx <= loadRadius; dx++) {
     for (let dz = -loadRadius; dz <= loadRadius; dz++) {
@@ -39,6 +44,11 @@ export function planChunkUpdates(
   retentionRadius: number,
   loaded: ReadonlySet<string>,
 ): ChunkPlan {
+  if (!Number.isSafeInteger(retentionRadius) || retentionRadius < loadRadius) {
+    throw new RangeError(
+      `retentionRadius must be a safe integer >= loadRadius (${loadRadius}), got ${retentionRadius}`,
+    );
+  }
   const desired = desiredChunkIds(centerX, centerZ, loadRadius);
 
   const toLoad: string[] = [];
@@ -49,8 +59,10 @@ export function planChunkUpdates(
   const toUnload: string[] = [];
   for (const id of loaded) {
     if (desired.has(id)) continue;
-    const [x, z] = id.split(',').map(Number) as [number, number];
-    const distance = Math.max(Math.abs(x - centerX), Math.abs(z - centerZ));
+    // Strict parse: a malformed loaded id throws here instead of silently
+    // lingering forever (NaN distance would never exceed retentionRadius).
+    const { chunkX, chunkZ } = parseChunkId(id);
+    const distance = Math.max(Math.abs(chunkX - centerX), Math.abs(chunkZ - centerZ));
     if (distance > retentionRadius) toUnload.push(id);
   }
 

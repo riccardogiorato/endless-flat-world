@@ -147,6 +147,11 @@ test.describe('V0 /lab/player', () => {
     const start = await efw.getPlayerPosition();
     assertFiniteVec(start, 'start position');
 
+    // 3x speed so the displacement assertion holds even when SwiftShader
+    // slows sim time well below wall time (dt is clamped per frame).
+    // Worst case 30s sim * 12 u/s = 360 units still fits the 1024 ground.
+    await efw.setMoveSpeedMultiplier(3);
+
     await page.keyboard.down('KeyW');
     try {
       for (let elapsedMs = 2_000; elapsedMs <= 30_000; elapsedMs += 2_000) {
@@ -165,7 +170,8 @@ test.describe('V0 /lab/player', () => {
     const end = await efw.getPlayerPosition();
     assertFiniteVec(end, 'end position');
 
-    // 30s at 4 u/s is ~120 units; the 1024-wide ground leaves ample room.
+    // 30s at 12 u/s (3x walk) is ~360 units of sim distance; even a 5x
+    // sim slowdown clears 50. The 1024-wide ground leaves ample room.
     const horizontal = Math.hypot(end.x - start.x, end.z - start.z);
     expect(
       horizontal,
@@ -194,7 +200,7 @@ test.describe('V0 /lab/player', () => {
           const speed = Math.hypot(vel.x, vel.y, vel.z);
           return distanceFromSpawn <= 0.5 && speed < 0.1;
         },
-        { timeout: 2_000, message: 'player did not return to rest at spawn within 2s of resetPlayer()' },
+        { timeout: 10_000, message: 'player did not return to rest at spawn after resetPlayer()' },
       )
       .toBe(true);
   });

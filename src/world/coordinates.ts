@@ -49,22 +49,35 @@ export function chunkId(chunkX: number, chunkZ: number): string {
 
 /** Parses a chunkId back into coordinates. Inverse of chunkId. Throws on malformed input. */
 export function parseChunkId(id: string): { chunkX: number; chunkZ: number } {
-  const [x, z] = id.split(',').map(Number);
-  if (x === undefined || z === undefined || !Number.isSafeInteger(x) || !Number.isSafeInteger(z)) {
+  const parts = id.split(',');
+  const [x, z] = parts.map(Number);
+  if (
+    parts.length !== 2 ||
+    !parts.every((p) => /^-?\d+$/.test(p)) ||
+    !Number.isSafeInteger(x) ||
+    !Number.isSafeInteger(z)
+  ) {
     throw new Error(`malformed chunk id: ${JSON.stringify(id)}`);
   }
-  return { chunkX: x, chunkZ: z };
+  return { chunkX: x as number, chunkZ: z as number };
 }
 
 /**
  * Normalizes a WorldPosition so localX/localZ lie in [0, CHUNK_SIZE),
  * carrying overflow into chunkX/chunkZ. Handles negative locals and
- * locals >= CHUNK_SIZE. Result chunk coords remain safe integers for
- * any reachable input.
+ * locals >= CHUNK_SIZE.
+ *
+ * Reachable domain: |chunk * CHUNK_SIZE + local| must stay well below
+ * 2^53 world units. Beyond that, float64 can't represent local offsets
+ * and the carried chunk could exceed the safe-integer range — so the
+ * result is asserted and the function throws rather than corrupting
+ * the canonical position silently.
  */
 export function normalizeWorldPosition(p: WorldPosition): WorldPosition {
   const x = worldToChunkLocal(p.chunkX * CHUNK_SIZE + p.localX);
   const z = worldToChunkLocal(p.chunkZ * CHUNK_SIZE + p.localZ);
+  assertSafeChunkCoord(x.chunk, 'normalized chunkX');
+  assertSafeChunkCoord(z.chunk, 'normalized chunkZ');
   return {
     chunkX: x.chunk,
     chunkZ: z.chunk,

@@ -1,6 +1,6 @@
 import './style.css';
-import { startFlatWorldApp } from './app/flatWorldApp';
+import { startChunkWorldApp } from './app/chunkWorldApp';
 
-// V0: the main page runs the flat-world app.
-// V1 replaces this with the streamed-chunk world (player code unchanged).
-startFlatWorldApp();
+// V1: the main page runs the endless deterministic chunk world.
+// (The V0 flat-ground app still lives at /lab/player.)
+startChunkWorldApp({ hudTitle: 'endless-flat-world' });
